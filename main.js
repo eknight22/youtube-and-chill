@@ -2,10 +2,12 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const YouTubeScraper = require('./youtube-scraper');
 const QueueManager = require('./queue-manager');
+const SessionManager = require('./session-manager');
 
 let mainWindow;
 let scraper;
 let queueManager;
+let sessionManager;
 let currentState = {
   originalSearch: '',
   currentVideo: null,
@@ -20,6 +22,7 @@ async function createWindow() {
   scraper = new YouTubeScraper();
   await scraper.init();
   queueManager = new QueueManager(scraper);
+  sessionManager = new SessionManager();
 
   mainWindow = new BrowserWindow({
     fullscreen: true,
@@ -33,6 +36,12 @@ async function createWindow() {
   });
 
   mainWindow.loadFile('renderer/index.html');
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (sessionManager.hasSession()) {
+      mainWindow.webContents.send('show-resume');
+    }
+  });
 }
 
 function loadPlayer(video) {
@@ -51,6 +60,10 @@ function updateOverlayInfo() {
   });
 }
 
+function saveSession() {
+  sessionManager.save(currentState);
+}
+
 async function advanceToNext() {
   if (currentState.currentVideo) {
     currentState.history.push(currentState.currentVideo);
@@ -61,6 +74,7 @@ async function advanceToNext() {
     currentState.currentVideo = nextVideo;
     mainWindow.webContents.send('load-video', currentState.currentVideo);
     updateOverlayInfo();
+    saveSession();
   }
 }
 
@@ -68,6 +82,7 @@ ipcMain.on('user-action', async (event, data) => {
   switch (data.type) {
     case 'search':
       currentState.originalSearch = data.query;
+      currentState.history = [];
       queueManager.setOriginalSearch(data.query);
       const results = await scraper.search(data.query);
       mainWindow.webContents.send('show-results', results);
@@ -77,6 +92,20 @@ ipcMain.on('user-action', async (event, data) => {
       currentState.currentVideo = data.video;
       currentState.history = [];
       loadPlayer(data.video);
+      saveSession();
+      break;
+
+    case 'resume':
+      const savedSession = sessionManager.load();
+      if (savedSession) {
+        currentState = {
+          ...currentState,
+          ...savedSession
+        };
+        queueManager.setOriginalSearch(currentState.originalSearch);
+        queueManager.setFocusLevel(currentState.settings.focusLevel);
+        loadPlayer(currentState.currentVideo);
+      }
       break;
 
     case 'next':
@@ -89,16 +118,24 @@ ipcMain.on('user-action', async (event, data) => {
         currentState.currentVideo = previousVideo;
         mainWindow.webContents.send('load-video', currentState.currentVideo);
         updateOverlayInfo();
+        saveSession();
       }
       break;
 
     case 'exit':
+      saveSession();
       mainWindow.loadFile('renderer/index.html');
+      mainWindow.webContents.once('did-finish-load', () => {
+        if (sessionManager.hasSession()) {
+          mainWindow.webContents.send('show-resume');
+        }
+      });
       break;
 
     case 'focus-change':
       currentState.settings.focusLevel = data.value;
       queueManager.setFocusLevel(data.value);
+      saveSession();
       break;
   }
 });
@@ -110,6 +147,7 @@ ipcMain.on('video-ended', async () => {
 app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
+  saveSession();
   if (scraper) scraper.destroy();
   app.quit();
 });
