@@ -27,11 +27,14 @@ function updateOverlay(info) {
 }
 
 window.ytcAPI.receive('load-video', (video) => {
-  const url = `https://www.youtube.com/embed/${video.id}?autoplay=1&rel=0&modestbranding=1`;
+  // Use full YouTube watch page instead of embed (embed blocked with Error 153)
+  const url = `https://www.youtube.com/watch?v=${video.id}`;
   player.src = url;
   updateOverlay({ title: video.title, channel: video.channel });
   zoomLevel = 1;
   player.style.transform = '';
+  currentSpeed = 1.0;
+  speedDisplay.textContent = '';
 });
 
 window.ytcAPI.receive('update-info', (info) => {
@@ -40,26 +43,59 @@ window.ytcAPI.receive('update-info', (info) => {
 });
 
 player.addEventListener('dom-ready', () => {
-  // Set highest quality available
+  // Auto-play, set highest quality, and clean up YouTube UI
   player.executeJavaScript(`
     (function() {
-      // Wait for player to be ready
       const checkPlayer = setInterval(() => {
         const video = document.querySelector('video');
-        const player = document.getElementById('movie_player');
+        const ytPlayer = document.getElementById('movie_player');
 
-        if (player && typeof player.setPlaybackQualityRange === 'function') {
+        if (ytPlayer && video) {
           clearInterval(checkPlayer);
-          // Try to set highest quality
-          const qualities = player.getAvailableQualityLevels();
-          if (qualities && qualities.length > 0) {
-            const highest = qualities[0]; // Usually hd2160, hd1080, etc.
-            player.setPlaybackQualityRange(highest, highest);
+
+          // Auto-play
+          if (video.paused) {
+            video.play().catch(() => {
+              // Click play button as fallback
+              const playBtn = document.querySelector('.ytp-play-button');
+              if (playBtn) playBtn.click();
+            });
           }
+
+          // Set highest quality
+          if (typeof ytPlayer.setPlaybackQualityRange === 'function') {
+            const qualities = ytPlayer.getAvailableQualityLevels();
+            if (qualities && qualities.length > 0) {
+              ytPlayer.setPlaybackQualityRange(qualities[0], qualities[0]);
+            }
+          }
+
+          // Request fullscreen within YouTube player
+          if (typeof ytPlayer.setFullscreen === 'function') {
+            ytPlayer.setFullscreen(true);
+          }
+
+          // Hide YouTube page elements for cleaner look
+          const style = document.createElement('style');
+          style.textContent = \`
+            #masthead-container, #secondary, #below, #comments,
+            .ytp-chrome-top, .ytp-gradient-top, #end,
+            ytd-watch-flexy[flexy] #secondary { display: none !important; }
+            #primary { max-width: 100% !important; }
+            #player-theater-container, #player {
+              position: fixed !important;
+              top: 0 !important; left: 0 !important;
+              width: 100vw !important; height: 100vh !important;
+              z-index: 9999 !important;
+            }
+            .html5-video-container, video {
+              width: 100% !important; height: 100% !important;
+            }
+          \`;
+          document.head.appendChild(style);
         }
       }, 500);
 
-      // Stop checking after 10 seconds
       setTimeout(() => clearInterval(checkPlayer), 10000);
     })()
   `);
