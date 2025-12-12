@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('ytcAPI', {
     }
   },
   receive: (channel, callback) => {
-    const validChannels = ['play-next', 'seek', 'control'];
+    const validChannels = ['play-next', 'seek', 'control', 'show-results', 'show-resume'];
     if (validChannels.includes(channel)) {
       ipcRenderer.on(channel, (event, ...args) => callback(...args));
     }

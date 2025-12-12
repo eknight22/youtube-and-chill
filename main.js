@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 
 let mainWindow;
@@ -14,8 +14,13 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadURL('https://www.youtube.com');
+  mainWindow.loadFile('renderer/index.html');
 }
+
+ipcMain.on('user-action', (event, data) => {
+  console.log('User action:', data);
+  // Will be implemented in next tasks
+});
 
 app.whenReady().then(createWindow);
 
