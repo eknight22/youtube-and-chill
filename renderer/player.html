@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>YouTube and Chill - Playing</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body>
+  <webview id="youtube-player" src="about:blank" allowpopups></webview>
+  <div id="overlay">
+    <div id="video-info">
+      <span id="video-title"></span>
+      <span id="video-channel"></span>
+    </div>
+    <div id="playback-info">
+      <span id="speed-display"></span>
+      <span id="queue-position"></span>
+    </div>
+  </div>
+  <div id="focus-slider-container" style="display: none;">
+    <label>Focus</label>
+    <input type="range" id="focus-slider" min="0" max="100" value="50">
+    <div id="focus-labels">
+      <span>Discovery</span>
+      <span>Focused</span>
+    </div>
+  </div>
+  <script src="player.js"></script>
+</body>
+</html>
