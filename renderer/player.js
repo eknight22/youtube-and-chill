@@ -40,17 +40,27 @@ window.ytcAPI.receive('update-info', (info) => {
 });
 
 player.addEventListener('dom-ready', () => {
-  // Set highest quality
+  // Set highest quality available
   player.executeJavaScript(`
     (function() {
-      const video = document.querySelector('video');
-      if (video) {
-        // Attempt to set quality via YouTube's API
+      // Wait for player to be ready
+      const checkPlayer = setInterval(() => {
+        const video = document.querySelector('video');
         const player = document.getElementById('movie_player');
-        if (player && player.setPlaybackQualityRange) {
-          player.setPlaybackQualityRange('hd1080', 'hd2160');
+
+        if (player && typeof player.setPlaybackQualityRange === 'function') {
+          clearInterval(checkPlayer);
+          // Try to set highest quality
+          const qualities = player.getAvailableQualityLevels();
+          if (qualities && qualities.length > 0) {
+            const highest = qualities[0]; // Usually hd2160, hd1080, etc.
+            player.setPlaybackQualityRange(highest, highest);
+          }
         }
-      }
+      }, 500);
+
+      // Stop checking after 10 seconds
+      setTimeout(() => clearInterval(checkPlayer), 10000);
     })()
   `);
 });
