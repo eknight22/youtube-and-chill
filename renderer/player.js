@@ -42,10 +42,47 @@ window.ytcAPI.receive('update-info', (info) => {
   showOverlay();
 });
 
+// Listen for keyboard and wheel events from YouTube via console messages
+player.addEventListener('console-message', (event) => {
+  if (event.message.startsWith('YTC_KEY:')) {
+    const key = event.message.replace('YTC_KEY:', '');
+    handleKeyInput(key);
+  } else if (event.message.startsWith('YTC_WHEEL:')) {
+    const data = JSON.parse(event.message.replace('YTC_WHEEL:', ''));
+    handleZoom(data.deltaY, data.clientX, data.clientY);
+  }
+});
+
 player.addEventListener('dom-ready', () => {
-  // Auto-play, set highest quality, and clean up YouTube UI
+  // Inject all handlers: auto-play, quality, UI hiding, keyboard, and wheel
   player.executeJavaScript(`
     (function() {
+      // Input handlers (keyboard + wheel)
+      if (!window.ytcInputInjected) {
+        window.ytcInputInjected = true;
+
+        document.addEventListener('keydown', (e) => {
+          const dominated = ['n', 'N', 'p', 'P', '[', ']', ',', '.', 'Tab', 'Escape'];
+          if (dominated.includes(e.key)) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            console.log('YTC_KEY:' + e.key);
+          }
+        }, true);
+
+        document.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          console.log('YTC_WHEEL:' + JSON.stringify({
+            deltaY: e.deltaY,
+            clientX: e.clientX,
+            clientY: e.clientY
+          }));
+        }, { capture: true, passive: false });
+      }
+
+      // Wait for player to be ready
       const checkPlayer = setInterval(() => {
         const video = document.querySelector('video');
         const ytPlayer = document.getElementById('movie_player');
@@ -56,7 +93,6 @@ player.addEventListener('dom-ready', () => {
           // Auto-play
           if (video.paused) {
             video.play().catch(() => {
-              // Click play button as fallback
               const playBtn = document.querySelector('.ytp-play-button');
               if (playBtn) playBtn.click();
             });
@@ -70,29 +106,34 @@ player.addEventListener('dom-ready', () => {
             }
           }
 
-          // Request fullscreen within YouTube player
-          if (typeof ytPlayer.setFullscreen === 'function') {
-            ytPlayer.setFullscreen(true);
+          // Hide ALL YouTube UI elements
+          if (!document.getElementById('ytc-hide-style')) {
+            const style = document.createElement('style');
+            style.id = 'ytc-hide-style';
+            style.textContent = \`
+              #masthead-container, #secondary, #below, #comments, #end,
+              .ytp-chrome-top, .ytp-chrome-bottom, .ytp-gradient-top, .ytp-gradient-bottom,
+              .ytp-progress-bar-container, .ytp-show-cards-title, .ytp-ce-element,
+              .ytp-watermark, .ytp-youtube-button, .ytp-contextmenu, .ytp-popup,
+              .ytp-spinner, .ytp-paid-content-overlay, .ytp-suggested-action,
+              .iv-branding, .annotation, ytd-watch-flexy[flexy] #secondary,
+              .ytp-endscreen-content, .ytp-ce-covering-overlay,
+              ytd-compact-video-renderer, #related { display: none !important; }
+              #primary { max-width: 100% !important; }
+              #player-theater-container, #player, #movie_player, .html5-video-player {
+                position: fixed !important;
+                top: 0 !important; left: 0 !important;
+                width: 100vw !important; height: 100vh !important;
+                z-index: 9999 !important;
+              }
+              .html5-video-container, video {
+                width: 100% !important; height: 100% !important;
+                object-fit: contain !important;
+              }
+              .ytp-chrome-bottom { opacity: 0 !important; pointer-events: none !important; }
+            \`;
+            document.head.appendChild(style);
           }
-
-          // Hide YouTube page elements for cleaner look
-          const style = document.createElement('style');
-          style.textContent = \`
-            #masthead-container, #secondary, #below, #comments,
-            .ytp-chrome-top, .ytp-gradient-top, #end,
-            ytd-watch-flexy[flexy] #secondary { display: none !important; }
-            #primary { max-width: 100% !important; }
-            #player-theater-container, #player {
-              position: fixed !important;
-              top: 0 !important; left: 0 !important;
-              width: 100vw !important; height: 100vh !important;
-              z-index: 9999 !important;
-            }
-            .html5-video-container, video {
-              width: 100% !important; height: 100% !important;
-            }
-          \`;
-          document.head.appendChild(style);
         }
       }, 500);
 
@@ -101,68 +142,61 @@ player.addEventListener('dom-ready', () => {
   `);
 });
 
-document.addEventListener('keydown', (e) => {
+function handleKeyInput(key) {
   showOverlay();
 
-  switch(e.key) {
-    case ' ':
-      e.preventDefault();
-      player.executeJavaScript(`document.querySelector('video')?.paused ? document.querySelector('video').play() : document.querySelector('video').pause()`);
-      break;
-    case 'ArrowLeft':
-      player.executeJavaScript(`document.querySelector('video').currentTime -= 10`);
-      break;
-    case 'ArrowRight':
-      player.executeJavaScript(`document.querySelector('video').currentTime += 10`);
-      break;
+  switch(key) {
+    // YouTube handles natively: space, k (play/pause), arrows (seek), m (mute), </> (speed)
     case 'n':
     case 'N':
       window.ytcAPI.send('user-action', { type: 'next' });
-      break;
+      return true;
     case 'p':
     case 'P':
       window.ytcAPI.send('user-action', { type: 'previous' });
-      break;
+      return true;
     case '[':
       currentSpeed = Math.max(0.25, currentSpeed - 0.25);
       player.executeJavaScript(`document.querySelector('video').playbackRate = ${currentSpeed}`);
       speedDisplay.textContent = currentSpeed !== 1 ? `${currentSpeed}x` : '';
-      break;
+      return true;
     case ']':
       currentSpeed = Math.min(2, currentSpeed + 0.25);
       player.executeJavaScript(`document.querySelector('video').playbackRate = ${currentSpeed}`);
       speedDisplay.textContent = currentSpeed !== 1 ? `${currentSpeed}x` : '';
-      break;
+      return true;
     case ',':
       player.executeJavaScript(`
         const v = document.querySelector('video');
         if (v.paused) v.currentTime -= 1/30;
       `);
-      break;
+      return true;
     case '.':
       player.executeJavaScript(`
         const v = document.querySelector('video');
         if (v.paused) v.currentTime += 1/30;
       `);
-      break;
-    case 'm':
-    case 'M':
-      player.executeJavaScript(`document.querySelector('video').muted = !document.querySelector('video').muted`);
-      break;
+      return true;
     case 'Tab':
-      e.preventDefault();
       focusContainer.style.display = focusContainer.style.display === 'none' ? 'block' : 'none';
-      break;
+      return true;
     case 'Escape':
       window.ytcAPI.send('user-action', { type: 'exit' });
-      break;
+      return true;
+  }
+  return false;
+}
+
+// Handle keys when document has focus (before video loads or focus is outside webview)
+document.addEventListener('keydown', (e) => {
+  if (handleKeyInput(e.key)) {
+    e.preventDefault();
   }
 });
 
-// Zoom at cursor
-document.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  const delta = e.deltaY > 0 ? -0.1 : 0.1;
+// Zoom handler (scroll down = zoom in, scroll up = zoom out)
+function handleZoom(deltaY, clientX, clientY) {
+  const delta = deltaY > 0 ? 0.1 : -0.1;
   zoomLevel = Math.max(1, Math.min(3, zoomLevel + delta));
 
   if (zoomLevel === 1) {
@@ -170,11 +204,17 @@ document.addEventListener('wheel', (e) => {
     player.style.transformOrigin = '';
   } else {
     const rect = player.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    const x = ((clientX - rect.left) / rect.width) * 100;
+    const y = ((clientY - rect.top) / rect.height) * 100;
     player.style.transformOrigin = `${x}% ${y}%`;
     player.style.transform = `scale(${zoomLevel})`;
   }
+}
+
+// Zoom at cursor (when document has focus)
+document.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  handleZoom(e.deltaY, e.clientX, e.clientY);
 }, { passive: false });
 
 focusSlider.addEventListener('change', () => {

@@ -57,20 +57,34 @@ class YouTubeScraper {
 
   async getUpNext(videoId) {
     const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
-    await this.scraperWindow.loadURL(watchUrl);
+    try {
+      await this.scraperWindow.loadURL(watchUrl);
+    } catch (err) {
+      return [];
+    }
 
-    await new Promise(resolve => setTimeout(resolve, 3000));
+    // Scroll to trigger lazy-loading of sidebar
+    await this.scraperWindow.webContents.executeJavaScript(`
+      window.scrollTo(0, 500);
+      setTimeout(() => window.scrollTo(0, 0), 500);
+    `);
+    await new Promise(resolve => setTimeout(resolve, 4000));
 
-    const suggestions = await this.scraperWindow.webContents.executeJavaScript(`
+    const videos = await this.scraperWindow.webContents.executeJavaScript(`
       (function() {
         const videos = [];
-        const panels = document.querySelectorAll('ytd-compact-video-renderer');
+
+        // Try standard selectors
+        let panels = document.querySelectorAll('ytd-compact-video-renderer');
+        if (panels.length === 0) {
+          panels = document.querySelectorAll('#related ytd-compact-video-renderer');
+        }
 
         for (let i = 0; i < Math.min(panels.length, 10); i++) {
           const el = panels[i];
-          const titleEl = el.querySelector('#video-title');
+          const titleEl = el.querySelector('#video-title') || el.querySelector('a[title]');
           const channelEl = el.querySelector('.ytd-channel-name');
-          const linkEl = el.querySelector('a');
+          const linkEl = el.querySelector('a[href*="watch"]');
 
           if (titleEl && linkEl) {
             const href = linkEl.getAttribute('href');
@@ -79,18 +93,41 @@ class YouTubeScraper {
             if (videoId) {
               videos.push({
                 id: videoId,
-                title: titleEl.textContent.trim(),
+                title: titleEl.textContent?.trim() || titleEl.getAttribute('title') || '',
                 channel: channelEl ? channelEl.textContent.trim() : 'Unknown',
                 thumbnail: 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg'
               });
             }
           }
         }
+
+        // Fallback: extract from any video links in the sidebar
+        if (videos.length === 0) {
+          const sidebarLinks = document.querySelectorAll('#secondary a[href*="/watch?v="], #related a[href*="/watch?v="]');
+          const seen = new Set();
+          sidebarLinks.forEach(link => {
+            const href = link.getAttribute('href');
+            const videoId = href?.split('v=')[1]?.split('&')[0];
+            if (videoId && !seen.has(videoId)) {
+              seen.add(videoId);
+              const title = link.getAttribute('title') || link.textContent?.trim() || '';
+              if (title && title.length > 3) {
+                videos.push({
+                  id: videoId,
+                  title: title.substring(0, 100),
+                  channel: 'Unknown',
+                  thumbnail: 'https://i.ytimg.com/vi/' + videoId + '/mqdefault.jpg'
+                });
+              }
+            }
+          });
+        }
+
         return videos;
       })()
     `);
 
-    return suggestions;
+    return videos;
   }
 
   destroy() {

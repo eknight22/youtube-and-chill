@@ -17,6 +17,7 @@ let currentState = {
     playbackSpeed: 1.0
   }
 };
+let advancingToNext = false;
 
 async function createWindow() {
   scraper = new YouTubeScraper();
@@ -65,16 +66,23 @@ function saveSession() {
 }
 
 async function advanceToNext() {
-  if (currentState.currentVideo) {
-    currentState.history.push(currentState.currentVideo);
-  }
+  if (advancingToNext) return;
+  advancingToNext = true;
 
-  const nextVideo = await queueManager.getNextVideo(currentState.currentVideo?.id);
-  if (nextVideo) {
-    currentState.currentVideo = nextVideo;
-    mainWindow.webContents.send('load-video', currentState.currentVideo);
-    updateOverlayInfo();
-    saveSession();
+  try {
+    if (currentState.currentVideo) {
+      currentState.history.push(currentState.currentVideo);
+    }
+
+    const nextVideo = await queueManager.getNextVideo(currentState.currentVideo?.id);
+    if (nextVideo) {
+      currentState.currentVideo = nextVideo;
+      mainWindow.webContents.send('load-video', currentState.currentVideo);
+      updateOverlayInfo();
+      saveSession();
+    }
+  } finally {
+    advancingToNext = false;
   }
 }
 
