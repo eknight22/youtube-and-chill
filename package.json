@@ -1,0 +1,14 @@
+{
+  "name": "youtube-and-chill",
+  "version": "1.0.0",
+  "description": "Lean-back TV-like YouTube streaming experience",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^39.2.6"
+  }
+}
